@@ -60,6 +60,8 @@ dialog input[type=text]{width:100%;font:16px system-ui;padding:10px;border-radiu
 .sw button.on{outline:3px solid var(--ink);outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;align-items:center}
 .row .sp{flex:1}
+.vol{display:flex;justify-content:space-between;margin-top:6px;font-weight:600}
+#evol{width:100%;height:44px;accent-color:var(--acc)}
 .chk{display:flex;gap:8px;align-items:center;min-height:44px}
 .chk input{width:22px;height:22px}
 #del{color:var(--acc)}
@@ -83,6 +85,8 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
   <h2>Edit cart</h2>
   <input type="text" id="ename" aria-label="Cart name" maxlength="60">
   <div class="sw" id="sw"></div>
+  <label class="vol" for="evol">Volume <output id="evolo">100%</output></label>
+  <input type="range" id="evol" min="0" max="150" step="1" value="100">
   <label class="chk"><input type="checkbox" id="eloop"> Loop</label>
   <div class="row">
    <button type="button" id="left">◀ Move</button><button type="button" id="right">Move ▶</button>
@@ -98,8 +102,8 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 const COLORS=['#ff6b4a','#ffb020','#ffe14d','#7ed957','#3ad0c4','#5aa9ff','#a98bff','#ff7ac8','#e8e8e2','#b0b7bf'];
 const $=s=>document.querySelector(s);
 const grid=$('#grid'),statusEl=$('#status');
-let carts=[];            // {id,name,color,order,loop}  — audio blob stored under the same id
-const players={};        // id -> {audio}
+let carts=[];            // {id,name,color,order,loop,vol}  — audio blob stored under the same id
+const players={};        // id -> {buf,src,g,t0}  decoded audio + what is playing
 let oneAtATime=false,editId=null;
 try{oneAtATime=localStorage.getItem('cw-one')==='1'}catch(e){}
 
@@ -122,50 +126,66 @@ const cartDel=id=>tx('carts','readwrite',s=>s.delete(id));
 function render(){
   carts.sort((a,b)=>(a.order??0)-(b.order??0));
   if(!carts.length){grid.innerHTML=`<div id="empty"><b>No carts yet</b>Tap <strong>+ Add audio</strong> and pick files from the Files app. To get audio from a Mac, AirDrop it to the iPad (it lands in Files › Downloads) or save it to iCloud Drive.</div>`;return}
-  grid.innerHTML=carts.map((c,i)=>`<div class="cart${c.loop?' looping':''}" role="button" tabindex="0" data-id="${esc(c.id)}" style="--c:${esc(c.color||COLORS[0])}"><span class="fill"></span><button class="dh" type="button" aria-label="Drag to move ${esc(c.name)}">⠿</button><span class="nm">${esc(c.name)}</span><button class="lp" type="button" aria-label="Loop ${esc(c.name)}" aria-pressed="${!!c.loop}">⟲</button><span class="meta"><span class="key">${i<9?i+1+' ':''}<span class="lt">LOOP</span></span><span class="t">–</span></span></div>`).join('');
+  grid.innerHTML=carts.map((c,i)=>`<div class="cart${c.loop?' looping':''}" role="button" tabindex="0" data-id="${esc(c.id)}" style="--c:${esc(c.color||COLORS[0])}"><span class="fill"></span><button class="dh" type="button" aria-label="Drag to move ${esc(c.name)}">⠿</button><span class="nm">${esc(c.name)}</span><button class="lp" type="button" aria-label="Loop ${esc(c.name)}" aria-pressed="${!!c.loop}">⟲</button><span class="meta"><span class="key">${i<9?i+1+' ':''}<span class="lt">LOOP</span>${vol(c)!==1?`<span class="vl"> ${Math.round(vol(c)*100)}%</span>`:''}</span><span class="t">–</span></span></div>`).join('');
   for(const c of carts)prep(c);
 }
 const el=id=>grid.querySelector(`.cart[data-id="${CSS.escape(id)}"]`);
 
-async function prep(c){
-  let p=players[c.id];
-  if(!p){
-    let blob=null;try{blob=await blobGet(c.id)}catch(e){}
-    if(!blob){const t=el(c.id)?.querySelector('.t');if(t)t.textContent='missing';return}
-    if(players[c.id])return;
-    const a=new Audio();a.preload='auto';a.src=URL.createObjectURL(blob);
-    p=players[c.id]={audio:a};
-    a.addEventListener('loadedmetadata',()=>tick(c.id));
-    a.addEventListener('ended',()=>{if(!a.loop){a.currentTime=0;tick(c.id)}});
-    a.load();
+/* ---------- audio engine (Web Audio: per-cart gain + real fades on iPad) ---------- */
+let ctx=null;
+function getCtx(){
+  if(!ctx){
+    try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}  // play even with the silent switch on
+    const AC=window.AudioContext||window.webkitAudioContext;ctx=new AC();
   }
-  p.audio.loop=!!c.loop;
+  return ctx;
+}
+const vol=c=>c?.vol??1;
+const decoding={};
+async function prep(c){
+  if(players[c.id]||decoding[c.id]){tick(c.id);return}
+  decoding[c.id]=1;
+  try{
+    const blob=await blobGet(c.id);
+    if(!blob){const t=el(c.id)?.querySelector('.t');if(t)t.textContent='missing';return}
+    const buf=await getCtx().decodeAudioData(await blob.arrayBuffer());
+    players[c.id]={buf,src:null,g:null,t0:0};
+  }catch(e){const t=el(c.id)?.querySelector('.t');if(t)t.textContent="can't play";}
+  finally{delete decoding[c.id]}
   tick(c.id);
 }
+function pos(p){const d=p.buf.duration,e=ctx.currentTime-p.t0;return p.src?.loop?e%d:Math.min(e,d)}
 function tick(id){
-  const p=players[id],b=el(id);if(!p||!b)return;const a=p.audio;
-  b.querySelector('.t').textContent=a.paused?fmt(a.duration):'-'+fmt(a.duration-a.currentTime);
-  b.querySelector('.fill').style.width=a.paused?'0':(100*a.currentTime/(a.duration||1))+'%';
-  b.classList.toggle('play',!a.paused);
+  const p=players[id],b=el(id);if(!p||!b)return;const d=p.buf.duration,on=!!p.src;
+  b.querySelector('.t').textContent=on?'-'+fmt(d-pos(p)):fmt(d);
+  b.querySelector('.fill').style.width=on?(100*pos(p)/d)+'%':'0';
+  b.classList.toggle('play',on);
 }
-(function loop(){for(const id in players)if(!players[id].audio.paused)tick(id);requestAnimationFrame(loop)})();
+(function loop(){for(const id in players)if(players[id].src)tick(id);requestAnimationFrame(loop)})();
 
 /* ---------- playback ---------- */
 function fadeStop(id,ms=250){
-  const a=players[id]?.audio;if(!a||a.paused)return;
-  const t0=performance.now();
-  const step=()=>{const k=(performance.now()-t0)/ms;if(k>=1){a.pause();a.currentTime=0;a.volume=1;tick(id)}else{a.volume=Math.max(0,1-k);requestAnimationFrame(step)}};
-  step();
+  const p=players[id];if(!p?.src)return;
+  const t=ctx.currentTime,g=p.g.gain;
+  g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);g.linearRampToValueAtTime(0,t+ms/1000);
+  try{p.src.stop(t+ms/1000+0.02)}catch(e){}
+  p.src=null;p.g=null;tick(id);
 }
 async function fire(id){
-  const p=players[id];if(!p){say('That cart has no audio.');return}
-  const a=p.audio;
-  if(!a.paused){fadeStop(id);return}
+  const p=players[id];if(!p){say(decoding[id]?'That cart is still loading…':'That cart has no playable audio.');return}
+  const c=carts.find(x=>x.id===id);
+  if(p.src){fadeStop(id);return}
   if(oneAtATime)for(const k in players)if(k!==id)fadeStop(k);
-  a.volume=1;a.currentTime=0;
-  try{await a.play()}catch(e){say('Playback was blocked: tap the cart again.')}
+  const ac=getCtx();
+  if(ac.state!=='running'){try{await ac.resume()}catch(e){say('Playback was blocked: tap the cart again.');return}}
+  const src=ac.createBufferSource(),g=ac.createGain();
+  src.buffer=p.buf;src.loop=!!c?.loop;g.gain.value=vol(c);
+  src.connect(g);g.connect(ac.destination);
+  src.onended=()=>{if(p.src===src){p.src=null;p.g=null;tick(id)}};
+  p.src=src;p.g=g;p.t0=ac.currentTime;src.start();
   tick(id);
 }
+function setLiveVol(id,v){const p=players[id];if(p?.g){p.g.gain.cancelScheduledValues(ctx.currentTime);p.g.gain.setTargetAtTime(v,ctx.currentTime,0.02)}}
 function stopAll(){for(const k in players)fadeStop(k,150)}
 
 /* ---------- adding audio ---------- */
@@ -190,7 +210,7 @@ addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('d
 
 async function save(c){try{await cartPut(c)}catch(e){say('Could not save that change.')}}
 async function removeCart(id){
-  fadeStop(id,80);const p=players[id];if(p){p.audio.pause();URL.revokeObjectURL(p.audio.src);delete players[id]}
+  fadeStop(id,30);delete players[id];
   carts=carts.filter(x=>x.id!==id);render();
   try{await cartDel(id);await blobDel(id)}catch(e){}
 }
@@ -199,7 +219,7 @@ async function removeCart(id){
 function toggleLoop(id){
   const c=carts.find(x=>x.id===id);if(!c)return;
   c.loop=!c.loop;
-  const p=players[id];if(p)p.audio.loop=c.loop;
+  const p=players[id];if(p?.src)p.src.loop=c.loop;
   const b=el(id);if(b){b.classList.toggle('looping',c.loop);b.querySelector('.lp').setAttribute('aria-pressed',c.loop)}
   say(c.loop?`"${c.name}" will loop until you stop it.`:`"${c.name}" plays once.`);
   save(c);
@@ -255,7 +275,7 @@ addEventListener('keydown',e=>{
 const dlg=$('#dlg');let pick;
 function openEdit(id){
   const c=carts.find(x=>x.id===id);if(!c)return;editId=id;pick=c.color;
-  $('#ename').value=c.name;$('#eloop').checked=!!c.loop;
+  $('#ename').value=c.name;$('#eloop').checked=!!c.loop;$('#evol').value=Math.round(vol(c)*100);$('#evolo').textContent=$('#evol').value+'%';
   $('#sw').innerHTML=COLORS.map(k=>`<button type="button" style="--c:${k}" data-c="${k}" aria-label="Colour ${k}" class="${k===pick?'on':''}"></button>`).join('');
   dlg.showModal();
 }
@@ -272,10 +292,11 @@ $('#del').addEventListener('click',()=>{
   if(!armed){armed=true;$('#del').textContent='Tap again to delete';setTimeout(()=>{armed=false;$('#del').textContent='Delete'},3000);return}
   armed=false;$('#del').textContent='Delete';dlg.close('cancel');removeCart(editId);
 });
+$('#evol').addEventListener('input',e=>{$('#evolo').textContent=e.target.value+'%';setLiveVol(editId,+e.target.value/100)});
 dlg.addEventListener('close',()=>{
-  if(dlg.returnValue!=='ok')return;
+  if(dlg.returnValue!=='ok'){setLiveVol(editId,vol(carts.find(x=>x.id===editId)));return}
   const c=carts.find(x=>x.id===editId);if(!c)return;
-  c.name=$('#ename').value.trim()||c.name;c.color=pick;c.loop=$('#eloop').checked;
+  c.name=$('#ename').value.trim()||c.name;c.color=pick;c.loop=$('#eloop').checked;c.vol=+$('#evol').value/100;
   render();save(c);
 });
 
