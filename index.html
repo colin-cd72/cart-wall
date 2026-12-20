@@ -33,12 +33,21 @@ button:focus-visible,label.btn:focus-within{outline:3px solid var(--acc);outline
 .cart{cursor:pointer}
 .cart:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 .cart .nm{padding-right:46px}
-.lp{position:absolute;top:6px;right:6px;width:44px;height:44px;min-height:0;padding:0;justify-content:center;border-radius:10px;border:2px solid rgba(0,0,0,.35);background:transparent;color:#101010;font-size:22px;line-height:1}
+.lp{position:absolute;z-index:2;top:6px;right:6px;width:44px;height:44px;min-height:0;padding:0;justify-content:center;border-radius:10px;border:2px solid rgba(0,0,0,.35);background:transparent;color:#101010;font-size:22px;line-height:1}
 .cart.looping .lp{background:#101010;color:var(--c);border-color:#101010}
 .cart .lt{display:none;font-weight:700;letter-spacing:.04em}
 .cart.looping .lt{display:inline}
 .cart.loading{opacity:.5}
 body.edit .cart{outline:2px dashed var(--ink);outline-offset:-6px}
+.dh{display:none;position:absolute;z-index:2;top:6px;left:6px;width:44px;height:44px;min-height:0;padding:0;justify-content:center;border-radius:10px;border:0;background:rgba(0,0,0,.22);color:#101010;font-size:24px;touch-action:none;cursor:grab}
+body.edit .dh{display:inline-flex}
+body.edit .cart .nm{padding-left:50px}
+.cart.holding{opacity:.25}
+.ghost{position:fixed;z-index:10;pointer-events:none;margin:0;box-shadow:0 12px 30px rgba(0,0,0,.5);transform:scale(1.04)}
+.tg .knob{width:40px;height:24px;border-radius:12px;background:var(--line);position:relative;flex:none}
+.tg .knob::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--dim);transition:left .15s}
+.tg[aria-checked=true] .knob{background:var(--acc)}
+.tg[aria-checked=true] .knob::after{left:19px;background:#fff}
 #empty{grid-column:1/-1;border:2px dashed var(--line);border-radius:14px;padding:48px 20px;text-align:center;color:var(--dim)}
 #empty b{display:block;color:var(--ink);font:700 28px "Avenir Next Condensed","Avenir Next Condensed","Arial Narrow","Arial Narrow",sans-serif;margin-bottom:6px}
 body.drag #grid{outline:3px dashed var(--acc);outline-offset:-8px}
@@ -62,7 +71,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 <header>
  <h1>Cart wall</h1>
  <label class="btn" id="addl">+ Add audio<input type="file" id="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.aif,.aiff,.flac,.caf" multiple></label>
- <button id="one" title="Starting a cart stops the others">One at a time</button>
+ <button id="one" class="tg" role="switch" aria-checked="false" title="When on, starting a cart stops whatever else is playing"><span class="knob"></span>Stop others</button>
  <button id="editb">Edit</button>
  <button id="stop">Stop all</button>
 </header>
@@ -113,7 +122,7 @@ const cartDel=id=>tx('carts','readwrite',s=>s.delete(id));
 function render(){
   carts.sort((a,b)=>(a.order??0)-(b.order??0));
   if(!carts.length){grid.innerHTML=`<div id="empty"><b>No carts yet</b>Tap <strong>+ Add audio</strong> and pick files from the Files app. To get audio from a Mac, AirDrop it to the iPad (it lands in Files › Downloads) or save it to iCloud Drive.</div>`;return}
-  grid.innerHTML=carts.map((c,i)=>`<div class="cart${c.loop?' looping':''}" role="button" tabindex="0" data-id="${esc(c.id)}" style="--c:${esc(c.color||COLORS[0])}"><span class="fill"></span><span class="nm">${esc(c.name)}</span><button class="lp" type="button" aria-label="Loop ${esc(c.name)}" aria-pressed="${!!c.loop}">⟲</button><span class="meta"><span class="key">${i<9?i+1+' ':''}<span class="lt">LOOP</span></span><span class="t">–</span></span></div>`).join('');
+  grid.innerHTML=carts.map((c,i)=>`<div class="cart${c.loop?' looping':''}" role="button" tabindex="0" data-id="${esc(c.id)}" style="--c:${esc(c.color||COLORS[0])}"><span class="fill"></span><button class="dh" type="button" aria-label="Drag to move ${esc(c.name)}">⠿</button><span class="nm">${esc(c.name)}</span><button class="lp" type="button" aria-label="Loop ${esc(c.name)}" aria-pressed="${!!c.loop}">⟲</button><span class="meta"><span class="key">${i<9?i+1+' ':''}<span class="lt">LOOP</span></span><span class="t">–</span></span></div>`).join('');
   for(const c of carts)prep(c);
 }
 const el=id=>grid.querySelector(`.cart[data-id="${CSS.escape(id)}"]`);
@@ -196,15 +205,47 @@ function toggleLoop(id){
   save(c);
 }
 grid.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('cart')){e.preventDefault();e.target.click()}});
+/* drag to reorder (Edit mode, by the ⠿ handle) */
+let drag=null;
+grid.addEventListener('pointerdown',e=>{
+  const h=e.target.closest('.dh');if(!h||drag)return;
+  e.preventDefault();
+  const card=h.closest('.cart'),r=card.getBoundingClientRect();
+  const ghost=card.cloneNode(true);ghost.classList.add('ghost');ghost.classList.remove('play');
+  Object.assign(ghost.style,{width:r.width+'px',height:r.height+'px',left:r.left+'px',top:r.top+'px'});
+  document.body.append(ghost);card.classList.add('holding');
+  drag={card,ghost,dx:e.clientX-r.left,dy:e.clientY-r.top,pid:e.pointerId,x:e.clientX,y:e.clientY};
+  try{h.setPointerCapture(e.pointerId)}catch(_){}
+  autoScroll();
+});
+function autoScroll(){if(!drag)return;const y=drag.y;if(y<70)scrollBy(0,-14);else if(y>innerHeight-70)scrollBy(0,14);requestAnimationFrame(autoScroll)}
+grid.addEventListener('pointermove',e=>{
+  if(!drag||e.pointerId!==drag.pid)return;
+  drag.x=e.clientX;drag.y=e.clientY;
+  drag.ghost.style.left=e.clientX-drag.dx+'px';drag.ghost.style.top=e.clientY-drag.dy+'px';
+  const t=document.elementFromPoint(e.clientX,e.clientY)?.closest('#grid .cart');
+  if(t&&t!==drag.card){const all=[...grid.querySelectorAll('.cart')];grid.insertBefore(drag.card,all.indexOf(drag.card)<all.indexOf(t)?t.nextSibling:t)}
+});
+function endDrag(e){
+  if(!drag||e.pointerId!==drag.pid)return;
+  drag.ghost.remove();drag.card.classList.remove('holding');drag=null;
+  const ids=[...grid.querySelectorAll('.cart')].map(b=>b.dataset.id),moved=[];
+  for(const c of carts){const o=ids.indexOf(c.id);if(o!==c.order){c.order=o;moved.push(c)}}
+  if(moved.length){render();moved.forEach(save)}
+}
+grid.addEventListener('pointerup',endDrag);
+grid.addEventListener('pointercancel',endDrag);
+
 grid.addEventListener('click',e=>{
+  if(e.target.closest('.dh'))return;
   const lp=e.target.closest('.lp');if(lp){e.stopPropagation();toggleLoop(lp.closest('.cart').dataset.id);return}
   const b=e.target.closest('.cart');if(!b)return;
   if(document.body.classList.contains('edit'))openEdit(b.dataset.id);else fire(b.dataset.id);
 });
 $('#stop').addEventListener('click',stopAll);
-const oneBtn=$('#one');const setOne=()=>{oneBtn.classList.toggle('on',oneAtATime);oneBtn.setAttribute('aria-pressed',oneAtATime)};setOne();
-oneBtn.addEventListener('click',()=>{oneAtATime=!oneAtATime;setOne();try{localStorage.setItem('cw-one',oneAtATime?'1':'0')}catch(e){}});
-$('#editb').addEventListener('click',()=>{const on=document.body.classList.toggle('edit');$('#editb').classList.toggle('on',on);$('#editb').textContent=on?'Done':'Edit';say(on?'Tap a cart to rename, recolour, loop, move or delete it.':'')});
+const oneBtn=$('#one');const setOne=()=>oneBtn.setAttribute('aria-checked',oneAtATime);setOne();
+oneBtn.addEventListener('click',()=>{oneAtATime=!oneAtATime;setOne();say(oneAtATime?'Stop others is on: starting a cart fades out anything else playing.':'Stop others is off: carts can play on top of each other.');try{localStorage.setItem('cw-one',oneAtATime?'1':'0')}catch(e){}});
+$('#editb').addEventListener('click',()=>{const on=document.body.classList.toggle('edit');$('#editb').classList.toggle('on',on);$('#editb').textContent=on?'Done':'Edit';say(on?'Drag ⠿ to move a cart. Tap a cart to rename, recolour or delete it.':'')});
 addEventListener('keydown',e=>{
   if($('#dlg').open||e.target.tagName==='INPUT')return;
   if(e.key===' '||e.key==='Escape'){e.preventDefault();stopAll()}
