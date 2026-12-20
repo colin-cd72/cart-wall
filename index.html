@@ -30,6 +30,13 @@ button:focus-visible,label.btn:focus-within{outline:3px solid var(--acc);outline
 .cart.play{box-shadow:0 0 0 4px var(--ink) inset}
 .cart.play .t{font-size:22px}
 .cart .key{opacity:.6}
+.cart{cursor:pointer}
+.cart:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.cart .nm{padding-right:46px}
+.lp{position:absolute;top:6px;right:6px;width:44px;height:44px;min-height:0;padding:0;justify-content:center;border-radius:10px;border:2px solid rgba(0,0,0,.35);background:transparent;color:#101010;font-size:22px;line-height:1}
+.cart.looping .lp{background:#101010;color:var(--c);border-color:#101010}
+.cart .lt{display:none;font-weight:700;letter-spacing:.04em}
+.cart.looping .lt{display:inline}
 .cart.loading{opacity:.5}
 body.edit .cart{outline:2px dashed var(--ink);outline-offset:-6px}
 #empty{grid-column:1/-1;border:2px dashed var(--line);border-radius:14px;padding:48px 20px;text-align:center;color:var(--dim)}
@@ -106,7 +113,7 @@ const cartDel=id=>tx('carts','readwrite',s=>s.delete(id));
 function render(){
   carts.sort((a,b)=>(a.order??0)-(b.order??0));
   if(!carts.length){grid.innerHTML=`<div id="empty"><b>No carts yet</b>Tap <strong>+ Add audio</strong> and pick files from the Files app. To get audio from a Mac, AirDrop it to the iPad (it lands in Files › Downloads) or save it to iCloud Drive.</div>`;return}
-  grid.innerHTML=carts.map((c,i)=>`<button class="cart" data-id="${esc(c.id)}" style="--c:${esc(c.color||COLORS[0])}"><span class="fill"></span><span class="nm">${esc(c.name)}</span><span class="meta"><span class="key">${i<9?i+1:''}${c.loop?' ⟲':''}</span><span class="t">–</span></span></button>`).join('');
+  grid.innerHTML=carts.map((c,i)=>`<div class="cart${c.loop?' looping':''}" role="button" tabindex="0" data-id="${esc(c.id)}" style="--c:${esc(c.color||COLORS[0])}"><span class="fill"></span><span class="nm">${esc(c.name)}</span><button class="lp" type="button" aria-label="Loop ${esc(c.name)}" aria-pressed="${!!c.loop}">⟲</button><span class="meta"><span class="key">${i<9?i+1+' ':''}<span class="lt">LOOP</span></span><span class="t">–</span></span></div>`).join('');
   for(const c of carts)prep(c);
 }
 const el=id=>grid.querySelector(`.cart[data-id="${CSS.escape(id)}"]`);
@@ -180,7 +187,17 @@ async function removeCart(id){
 }
 
 /* ---------- UI ---------- */
+function toggleLoop(id){
+  const c=carts.find(x=>x.id===id);if(!c)return;
+  c.loop=!c.loop;
+  const p=players[id];if(p)p.audio.loop=c.loop;
+  const b=el(id);if(b){b.classList.toggle('looping',c.loop);b.querySelector('.lp').setAttribute('aria-pressed',c.loop)}
+  say(c.loop?`"${c.name}" will loop until you stop it.`:`"${c.name}" plays once.`);
+  save(c);
+}
+grid.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('cart')){e.preventDefault();e.target.click()}});
 grid.addEventListener('click',e=>{
+  const lp=e.target.closest('.lp');if(lp){e.stopPropagation();toggleLoop(lp.closest('.cart').dataset.id);return}
   const b=e.target.closest('.cart');if(!b)return;
   if(document.body.classList.contains('edit'))openEdit(b.dataset.id);else fire(b.dataset.id);
 });
