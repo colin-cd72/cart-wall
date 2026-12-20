@@ -15,6 +15,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-
  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
  -webkit-user-select:none;user-select:none}
 header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+h1 small{font:500 13px system-ui,sans-serif;color:var(--dim);vertical-align:middle}
 h1{font:700 32px/1.05 "Avenir Next Condensed","Avenir Next Condensed","Arial Narrow","Arial Narrow",sans-serif;margin:0 auto 0 0;letter-spacing:.01em}
 button,label.btn{font:600 16px system-ui,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 16px;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
 button:focus-visible,label.btn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
@@ -71,7 +72,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 </head>
 <body>
 <header>
- <h1>Cart wall</h1>
+ <h1>Cart wall <small id="ver"></small></h1>
  <label class="btn" id="addl">+ Add audio<input type="file" id="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.aif,.aiff,.flac,.caf" multiple></label>
  <button id="one" class="tg" role="switch" aria-checked="false" title="When on, starting a cart stops whatever else is playing"><span class="knob"></span>Stop others</button>
  <button id="editb">Edit</button>
@@ -99,6 +100,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 
 <script>
 {
+const APP_VERSION='v5';
 const COLORS=['#ff6b4a','#ffb020','#ffe14d','#7ed957','#3ad0c4','#5aa9ff','#a98bff','#ff7ac8','#e8e8e2','#b0b7bf'];
 const $=s=>document.querySelector(s);
 const grid=$('#grid'),statusEl=$('#status');
@@ -186,6 +188,7 @@ async function fire(id){
   tick(id);
 }
 function setLiveVol(id,v){const p=players[id];if(p?.g){p.g.gain.cancelScheduledValues(ctx.currentTime);p.g.gain.setTargetAtTime(v,ctx.currentTime,0.02)}}
+const anyPlaying=()=>Object.values(players).some(p=>p.src);
 function stopAll(){for(const k in players)fadeStop(k,150)}
 
 /* ---------- adding audio ---------- */
@@ -305,7 +308,13 @@ dlg.addEventListener('close',()=>{
   try{carts=(await allCarts())||[]}catch(e){say('This browser blocked storage, so carts can\'t be saved here.')}
   render();say('');
   try{if(navigator.storage?.persist)await navigator.storage.persist()}catch(e){}
-  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+  if('serviceWorker' in navigator){
+    const sw=navigator.serviceWorker,had=!!sw.controller;
+    sw.register('sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});
+    let reloaded=false;
+    sw.addEventListener('controllerchange',()=>{if(had&&!reloaded&&!anyPlaying()){reloaded=true;location.reload()}});
+  }
+  $('#ver').textContent=APP_VERSION;
   const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
   if(!standalone&&/iPad|Macintosh/.test(navigator.userAgent)&&'ontouchend' in document)
     say('Tip: tap Share › Add to Home Screen. It then opens full screen and works with no internet.');
