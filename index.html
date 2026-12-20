@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="apple-mobile-web-app-title" content="Carts"><meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-512.png"><meta name="theme-color" content="#111315"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cart wall</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{color-scheme:dark;--bg:#111315;--panel:#1b1e21;--ink:#f2f2ee;--dim:#9aa0a6;--line:#2c3035;--acc:#ff4d2e}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow-x:clip;
+ padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+ -webkit-user-select:none;user-select:none}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+h1{font:700 32px/1.05 "Avenir Next Condensed","Avenir Next Condensed","Arial Narrow","Arial Narrow",sans-serif;margin:0 auto 0 0;letter-spacing:.01em}
+button,label.btn{font:600 16px system-ui,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 16px;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+button:focus-visible,label.btn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.on{background:var(--ink);color:var(--bg)}
+#stop{background:var(--acc);border-color:var(--acc);color:#fff;font-size:18px;padding:0 24px}
+#status{font-size:13px;color:var(--dim);padding:6px 16px;min-height:28px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;padding:12px 16px 40px}
+.cart{position:relative;overflow:hidden;border-radius:14px;min-height:130px;padding:12px 14px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;
+ background:var(--c);border:0;color:#101010;font:inherit;touch-action:manipulation}
+.cart .fill{position:absolute;inset:0 auto 0 0;width:0;background:rgba(0,0,0,.28);pointer-events:none}
+.cart .nm{position:relative;font:700 24px/1.05 "Avenir Next Condensed","Avenir Next Condensed","Arial Narrow","Arial Narrow",sans-serif;word-break:break-word}
+.cart .meta{position:relative;display:flex;justify-content:space-between;font-weight:600;font-size:14px;font-variant-numeric:tabular-nums}
+.cart.play{box-shadow:0 0 0 4px var(--ink) inset}
+.cart.play .t{font-size:22px}
+.cart .key{opacity:.6}
+.cart.loading{opacity:.5}
+body.edit .cart{outline:2px dashed var(--ink);outline-offset:-6px}
+#empty{grid-column:1/-1;border:2px dashed var(--line);border-radius:14px;padding:48px 20px;text-align:center;color:var(--dim)}
+#empty b{display:block;color:var(--ink);font:700 28px "Avenir Next Condensed","Avenir Next Condensed","Arial Narrow","Arial Narrow",sans-serif;margin-bottom:6px}
+body.drag #grid{outline:3px dashed var(--acc);outline-offset:-8px}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;width:min(420px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog h2{margin:0 0 12px;font:700 26px "Avenir Next Condensed","Avenir Next Condensed","Arial Narrow","Arial Narrow",sans-serif}
+dialog input[type=text]{width:100%;font:16px system-ui;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
+.sw{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.sw button{width:44px;padding:0;background:var(--c)}
+.sw button.on{outline:3px solid var(--ink);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;align-items:center}
+.row .sp{flex:1}
+.chk{display:flex;gap:8px;align-items:center;min-height:44px}
+.chk input{width:22px;height:22px}
+#del{color:var(--acc)}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+ <h1>Cart wall</h1>
+ <label class="btn" id="addl">+ Add audio<input type="file" id="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.aif,.aiff,.flac,.caf" multiple></label>
+ <button id="one" title="Starting a cart stops the others">One at a time</button>
+ <button id="editb">Edit</button>
+ <button id="stop">Stop all</button>
+</header>
+<div id="status">Loading…</div>
+<main id="grid"></main>
+
+<dialog id="dlg">
+ <form method="dialog" id="frm">
+  <h2>Edit cart</h2>
+  <input type="text" id="ename" aria-label="Cart name" maxlength="60">
+  <div class="sw" id="sw"></div>
+  <label class="chk"><input type="checkbox" id="eloop"> Loop</label>
+  <div class="row">
+   <button type="button" id="left">◀ Move</button><button type="button" id="right">Move ▶</button>
+   <span class="sp"></span>
+   <button type="button" id="del">Delete</button>
+  </div>
+  <div class="row"><span class="sp"></span><button value="cancel">Cancel</button><button id="save" value="ok" class="on">Save</button></div>
+ </form>
+</dialog>
+
+<script>
+{
+const COLORS=['#ff6b4a','#ffb020','#ffe14d','#7ed957','#3ad0c4','#5aa9ff','#a98bff','#ff7ac8','#e8e8e2','#b0b7bf'];
+const $=s=>document.querySelector(s);
+const grid=$('#grid'),statusEl=$('#status');
+let carts=[];            // {id,name,color,order,loop}  — audio blob stored under the same id
+const players={};        // id -> {audio}
+let oneAtATime=false,editId=null;
+try{oneAtATime=localStorage.getItem('cw-one')==='1'}catch(e){}
+
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=s=>{if(!isFinite(s))return'–';s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const say=t=>statusEl.textContent=t;
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+
+/* ---------- everything lives on this iPad (IndexedDB) ---------- */
+const idb=new Promise(res=>{try{const r=indexedDB.open('cartwall',1);r.onupgradeneeded=()=>{r.result.createObjectStore('blobs');r.result.createObjectStore('carts',{keyPath:'id'})};r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
+async function tx(store,mode,fn){const d=await idb;if(!d)throw new Error('Storage unavailable');return new Promise((res,rej)=>{const t=d.transaction(store,mode),q=fn(t.objectStore(store));t.oncomplete=()=>res(q?.result??null);t.onerror=t.onabort=()=>rej(t.error||new Error('Storage error'))})}
+const blobGet=k=>tx('blobs','readonly',s=>s.get(k));
+const blobPut=(k,b)=>tx('blobs','readwrite',s=>s.put(b,k));
+const blobDel=k=>tx('blobs','readwrite',s=>s.delete(k));
+const allCarts=()=>tx('carts','readonly',s=>s.getAll());
+const cartPut=c=>tx('carts','readwrite',s=>s.put(c));
+const cartDel=id=>tx('carts','readwrite',s=>s.delete(id));
+
+/* ---------- render ---------- */
+function render(){
+  carts.sort((a,b)=>(a.order??0)-(b.order??0));
+  if(!carts.length){grid.innerHTML=`<div id="empty"><b>No carts yet</b>Tap <strong>+ Add audio</strong> and pick files from the Files app. To get audio from a Mac, AirDrop it to the iPad (it lands in Files › Downloads) or save it to iCloud Drive.</div>`;return}
+  grid.innerHTML=carts.map((c,i)=>`<button class="cart" data-id="${esc(c.id)}" style="--c:${esc(c.color||COLORS[0])}"><span class="fill"></span><span class="nm">${esc(c.name)}</span><span class="meta"><span class="key">${i<9?i+1:''}${c.loop?' ⟲':''}</span><span class="t">–</span></span></button>`).join('');
+  for(const c of carts)prep(c);
+}
+const el=id=>grid.querySelector(`.cart[data-id="${CSS.escape(id)}"]`);
+
+async function prep(c){
+  let p=players[c.id];
+  if(!p){
+    let blob=null;try{blob=await blobGet(c.id)}catch(e){}
+    if(!blob){const t=el(c.id)?.querySelector('.t');if(t)t.textContent='missing';return}
+    if(players[c.id])return;
+    const a=new Audio();a.preload='auto';a.src=URL.createObjectURL(blob);
+    p=players[c.id]={audio:a};
+    a.addEventListener('loadedmetadata',()=>tick(c.id));
+    a.addEventListener('ended',()=>{if(!a.loop){a.currentTime=0;tick(c.id)}});
+    a.load();
+  }
+  p.audio.loop=!!c.loop;
+  tick(c.id);
+}
+function tick(id){
+  const p=players[id],b=el(id);if(!p||!b)return;const a=p.audio;
+  b.querySelector('.t').textContent=a.paused?fmt(a.duration):'-'+fmt(a.duration-a.currentTime);
+  b.querySelector('.fill').style.width=a.paused?'0':(100*a.currentTime/(a.duration||1))+'%';
+  b.classList.toggle('play',!a.paused);
+}
+(function loop(){for(const id in players)if(!players[id].audio.paused)tick(id);requestAnimationFrame(loop)})();
+
+/* ---------- playback ---------- */
+function fadeStop(id,ms=250){
+  const a=players[id]?.audio;if(!a||a.paused)return;
+  const t0=performance.now();
+  const step=()=>{const k=(performance.now()-t0)/ms;if(k>=1){a.pause();a.currentTime=0;a.volume=1;tick(id)}else{a.volume=Math.max(0,1-k);requestAnimationFrame(step)}};
+  step();
+}
+async function fire(id){
+  const p=players[id];if(!p){say('That cart has no audio.');return}
+  const a=p.audio;
+  if(!a.paused){fadeStop(id);return}
+  if(oneAtATime)for(const k in players)if(k!==id)fadeStop(k);
+  a.volume=1;a.currentTime=0;
+  try{await a.play()}catch(e){say('Playback was blocked: tap the cart again.')}
+  tick(id);
+}
+function stopAll(){for(const k in players)fadeStop(k,150)}
+
+/* ---------- adding audio ---------- */
+async function addFiles(files){
+  files=[...files].filter(f=>/^audio\//.test(f.type)||/\.(mp3|wav|m4a|aac|aiff?|ogg|flac|caf)$/i.test(f.name));
+  if(!files.length){say('No audio files in that selection.');return}
+  let n=0,base=carts.length;
+  try{
+    for(const f of files){
+      say(`Adding ${n+1} of ${files.length}: ${f.name}`);
+      const c={id:uid(),name:f.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').slice(0,60),color:COLORS[(base+n)%COLORS.length],order:base+n,loop:false};
+      await blobPut(c.id,f);await cartPut(c);
+      carts.push(c);n++;render();
+    }
+    say(`Added ${n} cart${n>1?'s':''}. They're stored on this iPad.`);
+  }catch(e){say(`Added ${n}, then storage failed: ${e.message}. The iPad may be low on space.`)}
+}
+$('#file').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
+addEventListener('dragover',e=>{e.preventDefault();document.body.classList.add('drag')});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('drag')});
+addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drag');addFiles(e.dataTransfer.files)});
+
+async function save(c){try{await cartPut(c)}catch(e){say('Could not save that change.')}}
+async function removeCart(id){
+  fadeStop(id,80);const p=players[id];if(p){p.audio.pause();URL.revokeObjectURL(p.audio.src);delete players[id]}
+  carts=carts.filter(x=>x.id!==id);render();
+  try{await cartDel(id);await blobDel(id)}catch(e){}
+}
+
+/* ---------- UI ---------- */
+grid.addEventListener('click',e=>{
+  const b=e.target.closest('.cart');if(!b)return;
+  if(document.body.classList.contains('edit'))openEdit(b.dataset.id);else fire(b.dataset.id);
+});
+$('#stop').addEventListener('click',stopAll);
+const oneBtn=$('#one');const setOne=()=>{oneBtn.classList.toggle('on',oneAtATime);oneBtn.setAttribute('aria-pressed',oneAtATime)};setOne();
+oneBtn.addEventListener('click',()=>{oneAtATime=!oneAtATime;setOne();try{localStorage.setItem('cw-one',oneAtATime?'1':'0')}catch(e){}});
+$('#editb').addEventListener('click',()=>{const on=document.body.classList.toggle('edit');$('#editb').classList.toggle('on',on);$('#editb').textContent=on?'Done':'Edit';say(on?'Tap a cart to rename, recolour, loop, move or delete it.':'')});
+addEventListener('keydown',e=>{
+  if($('#dlg').open||e.target.tagName==='INPUT')return;
+  if(e.key===' '||e.key==='Escape'){e.preventDefault();stopAll()}
+  const n=+e.key;if(n>=1&&n<=9&&carts[n-1])fire(carts[n-1].id);
+});
+
+const dlg=$('#dlg');let pick;
+function openEdit(id){
+  const c=carts.find(x=>x.id===id);if(!c)return;editId=id;pick=c.color;
+  $('#ename').value=c.name;$('#eloop').checked=!!c.loop;
+  $('#sw').innerHTML=COLORS.map(k=>`<button type="button" style="--c:${k}" data-c="${k}" aria-label="Colour ${k}" class="${k===pick?'on':''}"></button>`).join('');
+  dlg.showModal();
+}
+$('#sw').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;pick=b.dataset.c;for(const x of $('#sw').children)x.classList.toggle('on',x===b)});
+function move(d){
+  const i=carts.findIndex(x=>x.id===editId),j=i+d;if(i<0||j<0||j>=carts.length)return;
+  [carts[i],carts[j]]=[carts[j],carts[i]];carts.forEach((c,k)=>c.order=k);render();
+  save(carts[i]);save(carts[j]);
+}
+$('#left').addEventListener('click',()=>move(-1));
+$('#right').addEventListener('click',()=>move(1));
+let armed=false;
+$('#del').addEventListener('click',()=>{
+  if(!armed){armed=true;$('#del').textContent='Tap again to delete';setTimeout(()=>{armed=false;$('#del').textContent='Delete'},3000);return}
+  armed=false;$('#del').textContent='Delete';dlg.close('cancel');removeCart(editId);
+});
+dlg.addEventListener('close',()=>{
+  if(dlg.returnValue!=='ok')return;
+  const c=carts.find(x=>x.id===editId);if(!c)return;
+  c.name=$('#ename').value.trim()||c.name;c.color=pick;c.loop=$('#eloop').checked;
+  render();save(c);
+});
+
+/* ---------- boot ---------- */
+(async()=>{
+  try{carts=(await allCarts())||[]}catch(e){say('This browser blocked storage, so carts can\'t be saved here.')}
+  render();say('');
+  try{if(navigator.storage?.persist)await navigator.storage.persist()}catch(e){}
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+  const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+  if(!standalone&&/iPad|Macintosh/.test(navigator.userAgent)&&'ontouchend' in document)
+    say('Tip: tap Share › Add to Home Screen. It then opens full screen and works with no internet.');
+})();
+}
+</script>
+
+
+</body>
+</html>

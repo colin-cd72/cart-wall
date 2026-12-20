@@ -1,0 +1,11 @@
+{
+  "name": "Cart wall",
+  "short_name": "Carts",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#111315",
+  "theme_color": "#111315",
+  "icons": [{"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}]
+}
